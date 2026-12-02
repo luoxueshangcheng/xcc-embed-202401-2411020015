@@ -1,0 +1,370 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0b1622">
+<title>实验七 · 环境监测站</title>
+<style>
+  :root{
+    --bg:#0b1622; --panel:rgba(255,255,255,.035); --line:rgba(255,255,255,.09);
+    --text:#eaf2f8; --muted:#8ba3b6; --dim:#5c7488;
+    --cool:#4fd8b4; --blue:#6cb6f5; --hot:#ff9a7a; --warn:#f5c96b;
+  }
+  *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+  body{
+    margin:0; min-height:100vh; color:var(--text);
+    font:15px/1.6 -apple-system,"PingFang SC","Microsoft YaHei",system-ui,sans-serif;
+    background:radial-gradient(760px 420px at 88% -8%,rgba(79,216,180,.10),transparent 62%),
+               radial-gradient(680px 460px at -6% 12%,rgba(108,182,245,.09),transparent 62%),
+               var(--bg);
+  }
+  main{max-width:780px;margin:0 auto;padding:20px 18px 44px}
+
+  .top{display:flex;justify-content:space-between;align-items:center;
+       padding-bottom:14px;border-bottom:1px solid var(--line)}
+  .title{font-weight:700;letter-spacing:.14em;font-size:14px}
+  .title b{color:var(--cool);font-weight:700}
+  .clock{font:13px/1 ui-monospace,Consolas,monospace;color:var(--dim);letter-spacing:.06em}
+
+  .hero{padding:26px 0 18px}
+  .hero h1{margin:0 0 8px;font-size:27px;line-height:1.25;font-weight:600}
+  .hero p{margin:0;color:var(--muted);font-size:13.5px}
+  .status{display:inline-flex;align-items:center;gap:9px;margin-top:14px;font-size:13px;color:var(--muted)}
+  .led{width:8px;height:8px;border-radius:50%;background:var(--dim);transition:.2s}
+  .led.live{background:var(--cool);box-shadow:0 0 12px var(--cool)}
+  .led.stale{background:var(--warn);box-shadow:0 0 12px var(--warn)}
+  .led.down{background:var(--hot);box-shadow:0 0 12px var(--hot)}
+
+  .alert{display:none;margin:0 0 16px;padding:12px 14px;border-radius:10px;font-size:13px;
+         background:rgba(255,154,122,.09);border:1px solid rgba(255,154,122,.28);color:var(--hot)}
+  .alert.show{display:block}
+
+  .gauges{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+  @media (max-width:520px){ .gauges{grid-template-columns:1fr} }
+
+  .gauge{background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:18px 18px 12px}
+  .gauge .name{font-size:13px;color:var(--muted);display:flex;justify-content:space-between}
+  .gauge .name em{font-style:normal;font-size:10.5px;letter-spacing:.18em;color:var(--dim)}
+  .gauge .reading{display:flex;align-items:baseline;gap:6px;margin:6px 0 2px}
+  .gauge .num{font-size:54px;font-weight:300;line-height:1;letter-spacing:-.03em;
+              font-variant-numeric:tabular-nums}
+  .gauge .unit{font-size:17px;color:var(--muted)}
+  .gauge canvas{display:block;width:100%;height:44px;margin-top:6px}
+  .gauge .range{display:flex;justify-content:space-between;font-size:11.5px;color:var(--dim);
+                letter-spacing:.05em;margin-top:4px}
+
+  .panel{background:var(--panel);border:1px solid var(--line);border-radius:16px;
+         padding:16px 18px;margin-top:14px}
+  .panel h2{margin:0 0 12px;font-size:14px;font-weight:600;color:var(--muted);
+            letter-spacing:.08em;display:flex;justify-content:space-between}
+  .panel h2 span{font-size:11px;color:var(--dim);letter-spacing:.14em}
+  .chart{position:relative;height:210px;margin-top:4px}
+  .chart canvas{display:block;width:100%;height:100%}
+  .axis{display:flex;justify-content:space-between;font-size:11px;color:var(--dim);margin-top:6px}
+  .key{display:flex;gap:18px;font-size:12px;color:var(--muted);margin-top:10px}
+  .key i{display:inline-block;width:16px;height:3px;border-radius:2px;margin-right:6px;vertical-align:middle}
+
+  dl{display:grid;grid-template-columns:1fr 1fr;gap:14px;margin:0}
+  dt{font-size:11.5px;color:var(--muted);margin-bottom:3px}
+  dd{margin:0;font-size:17px;font-variant-numeric:tabular-nums}
+  .ok{color:var(--cool)} .bad{color:var(--hot)} .warn{color:var(--warn)}
+
+  .actions{margin-top:18px}
+  button{width:100%;padding:15px;border-radius:13px;cursor:pointer;transition:.15s;
+         border:1px solid rgba(79,216,180,.32);background:rgba(79,216,180,.09);
+         color:var(--cool);font-size:15px;font-weight:600;letter-spacing:.03em}
+  button:hover:not(:disabled){background:rgba(79,216,180,.16)}
+  button:disabled{opacity:.4;cursor:not-allowed}
+  .hint{text-align:center;font-size:12.5px;color:var(--muted);margin:10px 0 0;min-height:19px}
+  footer{text-align:center;font-size:10.5px;color:var(--dim);letter-spacing:.2em;margin-top:26px}
+</style>
+</head>
+<body>
+<main>
+  <div class="top">
+    <div class="title">LAB7 <b>/</b> 环境监测站</div>
+    <div class="clock" id="clock">--:--:--</div>
+  </div>
+
+  <div class="hero">
+    <h1>此刻的室内温湿度</h1>
+    <p>数据从开发板的 DHT11 出来，经串口送到这里。</p>
+    <div class="status"><i class="led" id="led"></i><span id="ledText">正在连接…</span></div>
+  </div>
+
+  <div class="alert" id="alert"></div>
+
+  <div class="gauges">
+    <section class="gauge">
+      <div class="name"><span>温度</span><em>TEMP</em></div>
+      <div class="reading"><span class="num" id="temp" style="color:var(--cool)">--.-</span>
+        <span class="unit">°C</span></div>
+      <canvas id="sparkTemp"></canvas>
+      <div class="range"><span id="minTemp">MIN --</span><span id="maxTemp">MAX --</span></div>
+    </section>
+    <section class="gauge">
+      <div class="name"><span>湿度</span><em>HUMI</em></div>
+      <div class="reading"><span class="num" id="humi" style="color:var(--blue)">--.-</span>
+        <span class="unit">%RH</span></div>
+      <canvas id="sparkHumi"></canvas>
+      <div class="range"><span id="minHumi">MIN --</span><span id="maxHumi">MAX --</span></div>
+    </section>
+  </div>
+
+  <section class="panel">
+    <h2>趋势<span id="count">0 SAMPLES</span></h2>
+    <div class="chart"><canvas id="curve"></canvas></div>
+    <div class="axis"><span id="tStart">--:--</span><span>两条线各自归一化</span><span id="tEnd">--:--</span></div>
+    <div class="key">
+      <span><i style="background:var(--cool)"></i>温度</span>
+      <span><i style="background:var(--blue)"></i>湿度</span>
+    </div>
+  </section>
+
+  <section class="panel">
+    <h2>状态</h2>
+    <dl>
+      <div><dt>最后样本</dt><dd id="recv">--:--:--</dd></div>
+      <div><dt>序号</dt><dd id="seq">--</dd></div>
+      <div><dt>传感器</dt><dd id="sensor">等待</dd></div>
+      <div><dt>数据时效</dt><dd id="age">--</dd></div>
+    </dl>
+  </section>
+
+  <div class="actions">
+    <button id="sync">用电脑时间校准开发板</button>
+    <p class="hint" id="hint"></p>
+  </div>
+
+  <footer>SERIAL → WEB · 115200 BPS · LOCAL</footer>
+</main>
+
+<script>
+(function () {
+  "use strict";
+
+  const el = id => document.getElementById(id);
+  const note = { text: null, cls: null };
+
+  /* 画布：按 CSS 尺寸 × DPR 重设，避免高 DPR 手机上越画越大 */
+  function surface(canvas) {
+    const rect = canvas.getBoundingClientRect();
+    if (rect.width <= 0 || rect.height <= 0) return null;
+    const dpr = window.devicePixelRatio || 1;
+    const w = Math.round(rect.width * dpr);
+    const h = Math.round(rect.height * dpr);
+    if (canvas.width !== w || canvas.height !== h) {
+      canvas.width = w;
+      canvas.height = h;
+    }
+    const ctx = canvas.getContext("2d");
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    return { ctx: ctx, w: rect.width, h: rect.height };
+  }
+
+  /* 迷你折线 */
+  function spark(canvas, values, color) {
+    const s = surface(canvas);
+    if (!s) return;
+    const ctx = s.ctx, w = s.w, h = s.h;
+    ctx.clearRect(0, 0, w, h);
+    if (values.length < 2) return;
+
+    let lo = Math.min.apply(null, values);
+    let hi = Math.max.apply(null, values);
+    if (hi - lo < 0.6) {
+      const mid = (hi + lo) / 2;
+      lo = mid - 0.3;
+      hi = mid + 0.3;
+    }
+    const step = w / (values.length - 1);
+    const toY = v => h - 4 - ((v - lo) / (hi - lo)) * (h - 8);
+
+    ctx.beginPath();
+    values.forEach((v, i) => {
+      const x = i * step, y = toY(v);
+      if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+    });
+    ctx.strokeStyle = color;
+    ctx.lineWidth = 1.8;
+    ctx.lineJoin = "round";
+    ctx.stroke();
+
+    ctx.beginPath();
+    ctx.arc(w - 1, toY(values[values.length - 1]), 2.4, 0, Math.PI * 2);
+    ctx.fillStyle = color;
+    ctx.fill();
+  }
+
+  /* 主曲线：两条线各自归一化 */
+  function curve(canvas, samples) {
+    const s = surface(canvas);
+    if (!s) return;
+    const ctx = s.ctx, w = s.w, h = s.h;
+    ctx.clearRect(0, 0, w, h);
+
+    ctx.strokeStyle = "rgba(140,165,185,.14)";
+    ctx.lineWidth = 1;
+    ctx.setLineDash([4, 6]);
+    for (let k = 1; k <= 3; k++) {
+      const y = (h * k) / 4;
+      ctx.beginPath();
+      ctx.moveTo(0, y);
+      ctx.lineTo(w, y);
+      ctx.stroke();
+    }
+    ctx.setLineDash([]);
+
+    if (samples.length < 2) return;
+
+    const line = (key, color) => {
+      const vals = samples.map(p => p[key]);
+      let lo = Math.min.apply(null, vals);
+      let hi = Math.max.apply(null, vals);
+      const pad = (hi - lo) * 0.15 || 1;
+      lo -= pad;
+      hi += pad;
+      const stepX = w / (samples.length - 1);
+
+      ctx.beginPath();
+      vals.forEach((v, i) => {
+        const x = i * stepX;
+        const y = h - 10 - ((v - lo) / (hi - lo)) * (h - 20);
+        if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+      });
+      ctx.strokeStyle = color;
+      ctx.lineWidth = 2.2;
+      ctx.lineJoin = "round";
+      ctx.stroke();
+    };
+
+    line("temp", "rgba(79,216,180,.95)");
+    line("humi", "rgba(108,182,245,.95)");
+  }
+
+  function hint(text, cls) {
+    if (text === note.text && cls === note.cls) return;
+    note.text = text;
+    note.cls = cls;
+    const box = el("hint");
+    box.textContent = text;
+    box.className = "hint";
+    box.style.color = cls === "bad" ? "var(--hot)"
+                    : cls === "warn" ? "var(--warn)"
+                    : cls === "ok" ? "var(--cool)" : "";
+  }
+
+  const fmt1 = v => (typeof v === "number" && isFinite(v)) ? v.toFixed(1) : "--.-";
+
+  function render(d) {
+    const hist = d.history || [];
+
+    el("temp").textContent = fmt1(d.temp);
+    el("humi").textContent = fmt1(d.humi);
+    el("recv").textContent = d.recv_time || "--:--:--";
+    el("seq").textContent = (d.seq == null) ? "--" : d.seq;
+    el("count").textContent = (d.history_count || hist.length) + " SAMPLES";
+    el("clock").textContent = (d.server_time || "").slice(11) || "--:--:--";
+
+    if (hist.length) {
+      const t = hist.map(p => p.temp);
+      const hh = hist.map(p => p.humi);
+      el("minTemp").textContent = "MIN " + Math.min.apply(null, t).toFixed(1);
+      el("maxTemp").textContent = "MAX " + Math.max.apply(null, t).toFixed(1);
+      el("minHumi").textContent = "MIN " + Math.min.apply(null, hh).toFixed(1);
+      el("maxHumi").textContent = "MAX " + Math.max.apply(null, hh).toFixed(1);
+      el("tStart").textContent = hist[0].t;
+      el("tEnd").textContent = hist[hist.length - 1].t;
+      spark(el("sparkTemp"), t, "rgba(79,216,180,.9)");
+      spark(el("sparkHumi"), hh, "rgba(108,182,245,.9)");
+    } else {
+      el("minTemp").textContent = "MIN --";
+      el("maxTemp").textContent = "MAX --";
+      el("minHumi").textContent = "MIN --";
+      el("maxHumi").textContent = "MAX --";
+    }
+    curve(el("curve"), hist);
+
+    const led = el("led");
+    if (!d.connected) {
+      led.className = "led down";
+      el("ledText").textContent = "串口断开，正在重连";
+    } else if (d.stale) {
+      led.className = "led stale";
+      el("ledText").textContent = "连接正常，但没有新样本";
+    } else {
+      led.className = "led live";
+      el("ledText").textContent = "实时接收中";
+    }
+
+    const sen = el("sensor");
+    if (d.sensor_status === "ok") { sen.textContent = "正常"; sen.className = "ok"; }
+    else if (d.sensor_status === "error") { sen.textContent = "读失败"; sen.className = "bad"; }
+    else { sen.textContent = "等待"; sen.className = ""; }
+
+    const ageEl = el("age");
+    if (d.age_seconds == null) {
+      ageEl.textContent = "--";
+      ageEl.className = "";
+    } else {
+      ageEl.textContent = Math.round(d.age_seconds) + " 秒前";
+      ageEl.className = d.stale ? "warn" : "ok";
+    }
+
+    const banner = el("alert");
+    if (d.simulated) {
+      banner.textContent = "模拟模式：这些数字是造出来的，不能当作实测结果。";
+      banner.className = "alert show";
+    } else if (!d.connected) {
+      banner.textContent = "串口没连上，检查 USB 线与 COM 端口。";
+      banner.className = "alert show";
+    } else {
+      banner.className = "alert";
+    }
+
+    const sync = d.sync || {};
+    const busy = sync.state === "queued" || sync.state === "running";
+    el("sync").disabled = !d.connected || d.simulated || busy;
+
+    if (busy) hint("已排队，等开发板回 TIME…", "warn");
+    else if (sync.state === "success") hint("校时成功：" + (sync.confirmed_at || ""), "ok");
+    else if (sync.state === "failed") hint("校时失败：" + (sync.message || "无响应"), "bad");
+    else if (d.simulated) hint("模拟模式不做真实校时", "warn");
+    else hint("", "");
+  }
+
+  async function poll() {
+    try {
+      const resp = await fetch("/api/data", { cache: "no-store" });
+      if (!resp.ok) throw new Error("HTTP " + resp.status);
+      render(await resp.json());
+    } catch (err) {
+      el("led").className = "led down";
+      el("ledText").textContent = "上位机服务不可用";
+      hint("连不上上位机，确认 server.py 还在运行", "bad");
+    }
+  }
+
+  el("sync").addEventListener("click", async () => {
+    hint("正在提交…", "warn");
+    try {
+      const resp = await fetch("/api/sync", { method: "POST" });
+      const body = await resp.json();
+      if (resp.status === 202 && body.queued) {
+        hint("已排队（HTTP 202），等开发板确认…", "warn");
+      } else {
+        hint(body.message || "请求未受理", "bad");
+      }
+    } catch (err) {
+      hint("提交失败：" + err.message, "bad");
+    }
+  });
+
+  poll();
+  setInterval(poll, 1000);
+  window.addEventListener("resize", poll);
+})();
+</script>
+</body>
+</html>

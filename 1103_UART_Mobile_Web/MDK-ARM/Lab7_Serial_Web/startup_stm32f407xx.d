@@ -1,0 +1,1 @@
+lab7_serial_web\startup_stm32f407xx.o: startup_stm32f407xx.s
